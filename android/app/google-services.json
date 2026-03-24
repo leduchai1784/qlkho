@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1049726426975",
+    "project_id": "qlkho-warehouse",
+    "storage_bucket": "qlkho-warehouse.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1049726426975:android:cdd06e9b8bae29b227a0ea",
+        "android_client_info": {
+          "package_name": "com.example.qlkho"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDk8UomVL3c3SAkDyzj5YeDFwk3smPmudY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

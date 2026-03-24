@@ -1,0 +1,128 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Auth & role (users/{uid}.role: "STAFF" | "MANAGER" | "ADMIN") ---
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function userDocExists() {
+      return signedIn() && exists(userPath());
+    }
+
+    // Không có document users/{uid} → coi như STAFF (khớp app mặc định).
+    function userRole() {
+      let p = userPath();
+      return signedIn() && exists(p)
+          ? ('role' in get(p).data ? get(p).data.role : 'STAFF')
+          : 'STAFF';
+    }
+
+    function isAdmin() {
+      return signedIn() && (userRole() == 'ADMIN' || userRole() == 'admin');
+    }
+
+    function isManager() {
+      return signedIn() && (userRole() == 'MANAGER' || userRole() == 'manager');
+    }
+
+    function isStaff() {
+      return signedIn() && (userRole() == 'STAFF' || userRole() == 'staff');
+    }
+
+    // Tài khoản dev bootstrap admin lần đầu.
+    function isSeedAdminAccount() {
+      return signedIn()
+          && request.auth.token.email != null
+          && request.auth.token.email == 'dev@qlkho.local';
+    }
+
+    // Chỉ thay đổi field `stock` trên products (nhập/xuất kho qua transaction client).
+    function productStockOnlyUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock'])
+          && request.resource.data.stock is int
+          && request.resource.data.stock >= 0;
+    }
+
+    // Transaction: immutable sau khi tạo; validate createdBy khớp user đăng nhập.
+    // App còn ghi: productName, productQr, id, timestamp, userId (optional trong rule).
+    function validTransactionCreate() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['productId', 'quantity', 'type', 'createdAt', 'createdBy'])
+          && d.createdBy == request.auth.uid
+          && d.quantity is int
+          && d.quantity > 0
+          && d.productId is string
+          && d.productId.size() > 0
+          && d.type is string
+          && (!('status' in d) || d.status == 'PENDING');
+    }
+
+    // --- users ---
+    match /users/{userId} {
+      // Đọc: chính mình, hoặc MANAGER/ADMIN (báo cáo / hiển thị).
+      allow get, list: if signedIn()
+          && (request.auth.uid == userId || isManager() || isAdmin());
+
+      // Ghi:
+      // - ADMIN toàn quyền
+      // - Tài khoản seed admin được tự tạo/cập nhật chính document của mình để bootstrap role ADMIN.
+      allow create, update: if isAdmin()
+          || (isSeedAdminAccount()
+              && request.auth.uid == userId
+              && request.resource.data.role == 'ADMIN');
+      allow delete: if isAdmin();
+    }
+
+    // --- roles ---
+    match /roles/{roleId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // --- products ---
+    match /products/{productId} {
+      // MANAGER / ADMIN / STAFF đều cần đọc cho kho & quét QR.
+      allow get, list: if signedIn();
+
+      allow create, delete: if isAdmin();
+
+      // ADMIN/MANAGER: quyền cập nhật. STAFF: chỉ đổi stock (không sửa tên, SKU, ...).
+      allow update: if isAdmin()
+          || isManager()
+          || (isStaff() && productStockOnlyUpdate());
+    }
+
+    // --- transactions ---
+    match /transactions/{txId} {
+      // MANAGER & ADMIN: đọc toàn bộ (báo cáo). STAFF: đọc (lịch sử nếu có quyền UI).
+      allow get, list: if signedIn() && (isStaff() || isManager() || isAdmin());
+
+      // STAFF & ADMIN tạo giao dịch. MANAGER: chỉ xem (không tạo).
+      allow create: if signedIn()
+          && (isStaff() || isAdmin())
+          && validTransactionCreate();
+
+      // MANAGER được duyệt/từ chối giao dịch (update status).
+      // ADMIN toàn quyền sửa/xóa.
+      allow update: if isAdmin() || isManager();
+      allow delete: if isAdmin();
+    }
+
+    // --- settings ---
+    match /settings/{settingId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

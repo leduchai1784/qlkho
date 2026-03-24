@@ -1,0 +1,39 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDocPath() {
+      return /databases/(default)/documents/users/$(request.auth.uid);
+    }
+
+    function userRole() {
+      return signedIn() && exists(userDocPath())
+          ? ('role' in get(userDocPath()).data ? get(userDocPath()).data.role : 'STAFF')
+          : 'STAFF';
+    }
+
+    function isAdmin() {
+      return signedIn() && (userRole() == 'ADMIN' || userRole() == 'admin');
+    }
+
+    function isManager() {
+      return signedIn() && (userRole() == 'MANAGER' || userRole() == 'manager');
+    }
+
+    // Ảnh QR sản phẩm: admin/manager được upload và sửa, mọi user đăng nhập được đọc.
+    match /product_qr/{fileName} {
+      allow read: if signedIn();
+      allow write: if isAdmin() || isManager();
+      allow delete: if isAdmin();
+    }
+
+    // Mặc định chặn các đường dẫn khác nếu chưa cấu hình.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
